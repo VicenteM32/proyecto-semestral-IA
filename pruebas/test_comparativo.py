@@ -1,5 +1,7 @@
 # Pruebas del split y del experimento comparativo.
+import io
 import unittest
+from contextlib import redirect_stdout
 from datetime import timedelta
 
 import numpy as np
@@ -108,6 +110,24 @@ class PruebasComparativo(unittest.TestCase):
         tabla = tabla_resumen({"evaluaciones": evals})
         self.assertEqual(len(tabla), len(METODOS) * 3)
         self.assertIn("U media", tabla.columns)
+
+
+class PruebasDemo(unittest.TestCase):
+    def test_demo_no_se_ejecuta_al_importar(self):
+        # Importar el modulo no debe correr el backtest ni imprimir nada:
+        # el codigo va dentro de main() y se llama solo con __main__.
+        import importlib
+
+        import experimentos.demo as demo
+
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            importlib.reload(demo)
+        self.assertEqual(buffer.getvalue(), "")
+
+    def test_demo_tiene_main(self):
+        from experimentos import demo
+        self.assertTrue(callable(demo.main))
 
 
 if __name__ == "__main__":

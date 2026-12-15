@@ -9,24 +9,57 @@ metodos con intervalos de confianza.
 
 ## Uso (desde esta carpeta)
 
-    python -m venv .venv
+### 1. Crear el entorno
+
+El proyecto necesita **Python 3.13 o inferior** (ver la nota mas abajo). Si
+`python` apunta a una version anterior a 3.13, usa el interprete de 3.13
+explicitamente:
+
+    C:\Users\matia\AppData\Local\Programs\Python\Python313\python.exe -m venv .venv
+
+### 2. Instalar las dependencias
+
     .venv\Scripts\activate
     pip install -r requirements.txt
+
+En PowerShell, si la activacion esta bloqueada:
+
+    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+### 3. Comprobar que todo funciona
+
     python -m unittest -v
-    python -m datos.descargar
-    python -m datos.particiones
-    python -m experimentos.demo
+
+Debe terminar en `OK` con 74 tests.
+
+### 4. Correr los experimentos
+
+    python -m datos.descargar          # solo si falta el CSV
+    python -m datos.particiones        # muestra el reparto train/valid/test
+    python -m experimentos.demo        # agente con parametros por defecto (~2 s)
+
     python -m experimentos.comparar --evaluaciones 5000 --semillas 5 --graficos
     python -m experimentos.lambda_sweep --evaluaciones 3000 --semillas 5 --graficos
-    python -m experimentos.sensores --graficos
+    python -m experimentos.sensores --evaluaciones 2000 --graficos
+
+Tiempos aproximados en un portatil: `comparar` ~3 min, `lambda_sweep` ~10 min,
+`sensores` ~2 min. Los graficos se guardan en `resultados/`.
 
 El CSV descargado es la copia fija para todos los experimentos: compartirlo en el repositorio.
 
 ### Nota sobre Python
 
-El proyecto necesita **Python 3.13 o inferior**. PyTorch no tiene ruedas para
-3.14 y `numpy` tampoco compila en builds MINGW de 3.14. La LSTM usa JAX, que
-si tiene ruedas para 3.13.
+El proyecto necesita **Python 3.13 o inferior**, por dos razones:
+
+- **PyTorch** no publica ruedas para 3.14, asi que la LSTM se implementa con
+  JAX (que si tiene ruedas para 3.13).
+- **numpy** tampoco tiene ruedas para 3.14 en builds MINGW, y compilarlo
+  desde el fuente falla porque no estan las cabeceras de desarrollo.
+
+Ademas, el `python` global de este equipo es un build MINGW que crea el venv
+con estructura Unix (`bin/`, `lib/`) en vez de la de Windows (`Scripts/`,
+`Lib/`). Usar el interprete de 3.13 de forma explicita evita esa diferencia
+y hace que los comandos de activacion del README funcionen tal cual.
 
 ## Interfaces
 
@@ -183,12 +216,14 @@ pero todos mantienen un drawdown de ~4.5 % frente al 53 % de comprar y mantener.
 
 | Metodo              | Evaluaciones | Segundos |
 |---------------------|--------------|----------|
-| Hill Climbing       | 5000 | 16.38 |
-| Simulated Annealing | 5000 | 16.40 |
-| Algoritmo Genetico  | 5018 | 17.39 |
+| Hill Climbing       | 5000 | 11.05 |
+| Simulated Annealing | 5000 | 11.12 |
+| Algoritmo Genetico  | 5018 | 11.06 |
 
 El AG reporta 5018 porque evalua la poblacion inicial (40) y despues genera
 hijos hasta agotar el presupuesto; el excedente es la generacion en curso.
+Los tiempos dependen de la carga de la maquina: en la ejecucion de referencia
+fueron ~16 s por metodo con el equipo mas cargado.
 
 ## Conclusiones
 
@@ -254,7 +289,7 @@ valores 0 / 0.25 / 0.5 / 1 / 2 / 4. Media de 5 semillas.
 | 0.50  | **+0.262** | +0.283 | 4.12 % | +1.21 % | 19.9 |
 | 1.00  | -0.042 | +0.003 | 4.51 % | -0.02 % | 20.0 |
 | 2.00  | -0.013 | +0.075 | 4.40 % | +0.30 % | 20.2 |
-| 4.00  | -0.245 | -0.031 | 4.82 % | -0.24 % | 12.0 |
+| 4.00  | -0.245 | -0.061 | 4.61 % | -0.31 % | 17.4 |
 
 ## lambda = 0 cambia el perfil de riesgo, no solo la ponderacion
 
@@ -386,7 +421,7 @@ la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
   desviacion. Normalizar la serie entera seria look-ahead: la escala depende
   de los dias futuros. El test `test_no_usa_futuro` comprueba exactamente esto
   y detecto el bug durante el desarrollo.
-- Coste: ~170 s para generar la senal de los tres conjuntos (1953 + 651 + 652
+- Coste: ~85 s para generar la senal de los tres conjuntos (1953 + 651 + 652
   dias). El entrenamiento completo (epocas x lotes) se compila una sola vez
   con `jax.jit` y se recorre con `lax.scan`; sin eso el entrenamiento era
   ~20 veces mas lento.
