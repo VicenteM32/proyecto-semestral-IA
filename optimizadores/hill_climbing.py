@@ -11,7 +11,11 @@ import pandas as pd
 
 from agente.agente import LIMITES, Theta
 from optimizadores.base import Evaluador, ResultadoOptimizacion
-from optimizadores.vecindad import mover_coordenada, perturbacion_aletoria
+# `import ... as ...` en vez de `from ... import nombre`: al inicializarse el
+# paquete, `optimizadores.vecindad` puede estar a medio cargar y la forma
+# `from ... import` falla. Con el modulo importado, los atributos se
+# resuelven en tiempo de uso.
+import optimizadores.vecindad as vecindad
 
 
 def hill_climbing(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
@@ -47,7 +51,7 @@ def hill_climbing(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
         for i in range(n_coords):
             if evaluador.n_evaluaciones >= max_evaluaciones:
                 break
-            vecino = mover_coordenada(actual, i, paso, rng)
+            vecino = vecindad.mover_coordenada(actual, i, paso, rng)
             valor_vecino = evaluador(vecino)
             if valor_vecino > mejor_vecino_valor:
                 mejor_vecino = vecino
@@ -67,7 +71,7 @@ def hill_climbing(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
                 # Reinicio: perturbacion del optimo actual, no aleatorio del todo
                 reinicios_usados += 1
                 sin_mejora = 0
-                actual = perturbacion_aletoria(actual, paso, rng)
+                actual = vecindad.perturbacion_aletoria(actual, paso, rng)
                 valor_actual = evaluador(actual)
                 if valor_actual > mejor_valor:
                     mejor_valor = valor_actual

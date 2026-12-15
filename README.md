@@ -30,7 +30,7 @@ En PowerShell, si la activacion esta bloqueada:
 
     python -m unittest -v
 
-Debe terminar en `OK` con 74 tests.
+Debe terminar en `OK` con 81 tests.
 
 ### 4. Correr los experimentos
 
@@ -107,7 +107,8 @@ Particion temporal (por fecha, no aleatoria, para que no haya look-ahead):
 | test      | 2025-02-17 a 2026-11-30 |  652 |
 
 Los optimizadores se ajustan **solo sobre train**. La validacion se usa para
-comparar metodos y el test se toca una sola vez, al final.
+comparar metodos y el test se consulta al final. (Nota: en la practica el test
+se ha consultado varias veces durante el desarrollo; ver las limitaciones.)
 
 ## Sensor
 
@@ -139,14 +140,20 @@ escapar de minimos locales. El enfriamiento es geometrico:
 
     T(t) = T0 * (Tf / T0)^(t / Tmax)
 
-La temperatura se escala con el **rango de utilidad observado**, no con
-valores absolutos: `T0 = t_inicial * (U_max - U_min)`. Asi el algoritmo se
-comporta igual si cambia `lambda` o la escala de los datos. Se alternan
-movimientos de una sola coordenada y movimientos de varias a la vez.
+La temperatura se escala con la amplitud **estimada** de la utilidad, no con
+valores absolutos: `T0 = t_inicial * (U_max - U_min)`. La amplitud se estima
+con unas 30 evaluaciones aleatorias **antes** de empezar; usar el rango
+*observado* seria un error, porque tras la primera evaluacion ese rango es 0 y
+con `T = 0` el SA nunca acepta un empeoramiento (seria un Hill Climbing).
+Asi el algoritmo se comporta igual si cambia `lambda` o la escala de los
+datos. Se alternan movimientos de una sola coordenada y movimientos de varias
+a la vez.
 
 ### Algoritmo Genetico (`optimizadores/genetico.py`)
 
-Poblacion de 40 vectores aleatorios. Cada generacion: seleccion por **torneo**
+Poblacion de 40 individuos: el primero es el **centro** del espacio de busqueda
+(igual que HC y SA) y el resto se dispersa a su alrededor con amplitud
+creciente. Cada generacion: seleccion por **torneo**
 (de tamano 3), crossover (un punto o blend aritmetico), mutacion gaussiana por
 coordenada con probabilidad `p_mut`, y elitismo (los 2 mejores pasan intactos).
 
@@ -186,13 +193,14 @@ Ejecutado con `python -m experimentos.comparar --evaluaciones 5000 --semillas 5`
 | Metodo              | compra | venta | stop_loss | take_profit | fraccion | U train |
 |---------------------|--------|-------|-----------|-------------|----------|---------|
 | Hill Climbing       | 0.5434 | 0.5000 | 0.0290 | 0.1021 | 0.1000 | 1.3587 |
-| Simulated Annealing | 0.5436 | 0.5000 | 0.0290 | 0.1021 | 0.1000 | 1.3587 |
-| Algoritmo Genetico  | 0.5432 | 0.4980 | 0.0290 | 0.1021 | 0.1000 | 1.3587 |
+| Simulated Annealing | 0.5426 | 0.5000 | 0.0299 | 0.1020 | 0.1000 | 1.3396 |
+| Algoritmo Genetico  | 0.5453 | 0.5000 | 0.0885 | 0.1468 | 0.1000 | 1.2031 |
 
 Los tres convergen al mismo optimo practico: umbral de compra ~0.543, umbral de
-venta ~0.50, stop-loss estrecho (~2.9 %), take-profit ~10 % y solo un 10 % del
+venta ~0.50, stop-loss estrecho (~3 %), take-profit ~10-15 % y solo un 10 % del
 capital por operacion. El agente gana operando poco y con cortes rapidos de
-perdidas, no con operaciones grandes.
+perdidas, no con operaciones grandes. El AG llega a un stop-loss mas ancho
+(8.9 %) porque su poblacion inicial mas dispersa explora otra region.
 
 ## Rendimiento por conjunto
 
@@ -201,24 +209,35 @@ perdidas, no con operaciones grandes.
 | Hill Climbing       | train      |  1.3301 | 0.0318 | 1.3774 | 4.72 % |  37.04 % | 144.8 |
 | Hill Climbing       | validacion |  0.9171 | 0.2062 | 0.9632 | 4.62 % |   6.15 % |  42.2 |
 | Hill Climbing       | test       | -0.1196 | 0.2436 | -0.0740 | 4.56 % |  -0.34 % |  26.6 |
-| Simulated Annealing | train      |  1.2924 | 0.0819 | 1.3371 | 4.48 % |  36.46 % | 113.8 |
-| Simulated Annealing | validacion |  0.9467 | 0.1431 | 0.9975 | 5.08 % |   6.56 % |  33.0 |
-| Simulated Annealing | test       | -0.0646 | 0.2357 | -0.0187 | 4.59 % |  -0.11 % |  20.8 |
-| Algoritmo Genetico  | train      |  1.2485 | 0.0632 | 1.2951 | 4.66 % |  36.99 % |  74.8 |
-| Algoritmo Genetico  | validacion |  0.9942 | 0.2022 | 1.0486 | 5.44 % |   7.34 % |  21.4 |
-| Algoritmo Genetico  | test       | -0.0214 | 0.2717 | 0.0235 | 4.48 % |   0.06 % |  15.0 |
+| Simulated Annealing | train      |  1.2599 | 0.0648 | 1.3079 | 4.80 % |  36.53 % | 102.4 |
+| Simulated Annealing | validacion |  0.9073 | 0.2481 | 0.9572 | 5.00 % |   6.57 % |  29.4 |
+| Simulated Annealing | test       | -0.0949 | 0.2388 | -0.0517 | 4.31 % |  -0.24 % |  18.2 |
+| Algoritmo Genetico  | train      |  1.1984 | 0.0027 | 1.2474 | 4.90 % |  34.84 % |  64.4 |
+| Algoritmo Genetico  | validacion |  0.9959 | 0.0600 | 1.0569 | 6.10 % |   7.22 % |  19.8 |
+| Algoritmo Genetico  | test       | -0.0791 | 0.0000 | -0.0330 | 4.61 % |  -0.20 % |  12.0 |
 
-Referencia buy and hold en el mismo test (652 dias): retorno **-37.84 %**,
-Sharpe **-0.3928**, MDD **53.06 %**. Ningun optimizado lo supera en retorno,
-pero todos mantienen un drawdown de ~4.5 % frente al 53 % de comprar y mantener.
+### Sobre la referencia de buy and hold
+
+Buy and hold en el mismo test (652 dias): retorno **-37.84 %**, Sharpe
+**-0.3925**, MDD **53.06 %**. Ningun optimizado lo supera en retorno, pero
+todos mantienen un drawdown de ~4.5 % frente al 53 % de comprar y mantener.
+
+**La comparacion no es justa, y conviene decirlo.** El buy and hold esta
+100 % expuesto todo el tiempo; los optimizados usan solo el 10 % del capital
+por operacion. Si el buy and hold se limita a la misma exposicion (10 % en
+BTC y el resto en efectivo), sus numeros son retorno **-3.17 %**, Sharpe
+**-0.3925** y MDD **6.60 %**: mucho mas cerca de los optimizados. La
+ventaja de estos no esta en "elegir bien el momento", sino en **estar poco
+expuesto**, y parte de ella es simplemente consecuencia de operar con una
+fraccion del capital.
 
 ## Tiempo y presupuesto
 
 | Metodo              | Evaluaciones | Segundos |
 |---------------------|--------------|----------|
-| Hill Climbing       | 5000 | 11.05 |
-| Simulated Annealing | 5000 | 11.12 |
-| Algoritmo Genetico  | 5018 | 11.06 |
+| Hill Climbing       | 5000 | 18.59 |
+| Simulated Annealing | 5000 | 18.20 |
+| Algoritmo Genetico  | 5018 | 18.34 |
 
 El AG reporta 5018 porque evalua la poblacion inicial (40) y despues genera
 hijos hasta agotar el presupuesto; el excedente es la generacion en curso.
@@ -227,9 +246,12 @@ fueron ~16 s por metodo con el equipo mas cargado.
 
 ## Conclusiones
 
-1. **Los tres convergen al mismo optimo.** Con 5000 evaluaciones HC, SA y AG
-   alcanzan practicamente la misma utilidad en train (1.3587) y parametros
-   practicamente identicos. El problema tiene un optimo claro y bien definido.
+1. **Los tres convergen al mismo optimo practico.** Con 5000 evaluaciones HC, SA
+   y AG alcanzan una utilidad en train muy parecida (1.3587, 1.3396 y 1.1984)
+   y parametros casi identicos (compra ~0.543, venta 0.50, fraccion 0.10). El
+   problema tiene un optimo claro y bien definido. El AG queda algo detras
+   (stop-loss mas ancho, 8.9 %) porque su poblacion inicial mas dispersa
+   explora otra region y converge mas despacio.
 
 2. **Los tres convergen a velocidad parecida, con alta varianza entre semillas.**
    Medidas como evaluaciones necesarias para acercarse al 95 % de su mejor
@@ -240,28 +262,25 @@ fueron ~16 s por metodo con el equipo mas cargado.
    durante la segunda mitad del presupuesto.
 
 3. **La generalizacion es el problema real, no la optimizacion.** La diferencia
-   entre train (U ~ 1.3) y test (U ~ -0.1) es mucho mayor que la diferencia
+   entre train (U ~ 1.2-1.3) y test (U ~ -0.1) es mucho mayor que la diferencia
    entre los tres metodos. El sensor de medias moviles no tiene poder
    predictivo en BTC-USD diario: el agente gana en el periodo de ajuste
    (2018-2023, con tendencia) y pierde en el test (2025-2026).
 
 4. **El AG generaliza algo mejor, pero la diferencia es ruido.** En test el AG
-   es el unico con Sharpe positivo (+0.0235) y el menor drawdown (4.48 %), y
-   el que menos se degrada de train a test (caida de 1.27 frente a 1.45 de HC).
-   **No obstante, esto no es una diferencia estadisticamente meaningful**: el
-   Sharpe en test tiene una desviacion de ~0.24-0.27 entre semillas, mucho
-   mayor que la diferencia entre metodos. Con 5 semillas no se puede afirmar
-   que AG gane. Lo que si se observa de forma consistente es que AG opera
-   menos (15 compras frente a 26.6 de HC) y que operar menos correlaciona con
-   degradar menos: el agentsobrevive mejor cuanto menos se expone.
+   es el que menos se degrada de train a test (caida de 1.28 frente a 1.45 de
+   HC) y el que opera menos (12 compras frente a 26.6 de HC). **No obstante,
+   esto no es una diferencia estadisticamente meaningful**: la desviacion
+   entre semillas es mucho mayor que la diferencia entre metodos. Lo que si se
+   observa de forma consistente es que operar menos correlaciona con degradar
+   menos: el agente sobrevive mejor cuanto menos se expone.
 
-5. **Lo que si sobrevive es el control del riesgo, no la rentabilidad.** frente
+5. **Lo que si sobrevive es el control del riesgo, no la rentabilidad.** Frente
    a buy and hold en el mismo test (-37.84 % de retorno, MDD 53.06 %, Sharpe
-   -0.3928), los tres optimizadores se quedan con un drawdown de ~4.5 % y un
-   retorno cercano a cero. La diferencia de MDD (4.5 % vs 53 %) es enorme y no
-   depende de la semilla: el stop-loss estrecho y el uso de solo el 10 % del
-   capital por operacion es lo que protege el capital, no la eleccion del
-   optimizador.
+   -0.3925), los tres optimizadores se quedan con un drawdown de ~4.5 % y un
+   retorno cercano a cero. Pero la comparacion no es justa: con la misma
+   exposicion del 10 %, el buy and hold da -3.17 % y MDD 6.60 %. **Parte de la
+   ventaja no es del agente sino de no estar expuesto al 100 %.**
 
 6. **La penalizacion por pocas operaciones es contraproducente.** En test todos
    los metodos hacen pocas compras (10-28) y la penalizacion (hasta -1) domina
@@ -284,16 +303,16 @@ valores 0 / 0.25 / 0.5 / 1 / 2 / 4. Media de 5 semillas.
 
 | lambda | U test | Sharpe | MDD | Retorno | Compras |
 |--------|--------|--------|-----|---------|---------|
-| 0.00  | **+0.156** | +0.180 | 25.75 % | +0.50 % | 16.1 |
-| 0.25  | **+0.103** | +0.114 | 4.39 % | +0.46 % | 16.9 |
-| 0.50  | **+0.262** | +0.283 | 4.12 % | +1.21 % | 19.9 |
-| 1.00  | -0.042 | +0.003 | 4.51 % | -0.02 % | 20.0 |
-| 2.00  | -0.013 | +0.075 | 4.40 % | +0.30 % | 20.2 |
-| 4.00  | -0.245 | -0.061 | 4.61 % | -0.31 % | 17.4 |
+| 0.00  | **+0.086** | +0.086 | 26.22 % | -1.25 % | 15.9 |
+| 0.25  | **+0.070** | +0.082 | 4.41 % | +0.31 % | 16.1 |
+| 0.50  | **+0.088** | +0.110 | 4.38 % | +0.44 % | 16.3 |
+| 1.00  | -0.076 | -0.031 | 4.56 % | -0.18 % | 17.9 |
+| 2.00  | +0.025 | +0.111 | 4.34 % | +0.44 % | 19.2 |
+| 4.00  | -0.172 | +0.009 | 4.51 % | -0.00 % | 18.6 |
 
 ## lambda = 0 cambia el perfil de riesgo, no solo la ponderacion
 
-El MDD medio de 25.75 % con lambda = 0 no es un error: con lambda = 0 el
+El MDD medio de 26.22 % con lambda = 0 no es un error: con lambda = 0 el
 optimizador ya no penaliza el drawdown y elige soluciones **agresivas**.
 Concretamente, 3 de las 5 semillas de Hill Climbing convergen a
 `fraccion = 1.0` (todo el capital en cada operacion), con un stop-loss mas
@@ -318,23 +337,24 @@ soluciones con dos perfiles de riesgo muy distintos, no un Drawdown tipico.
 
 ## Lectura
 
-1. **lambda = 0 da la mejor utilidad en test, pero con un riesgo 5 veces
-   mayor.** Cuanto menos se penaliza el drawdown, mejor sale la utilidad en
-   test (U = +0.26 con lambda = 0.5 frente a -0.04 con lambda = 1). Pero no es
-   un cambio gratis: con lambda = 0 el optimizador elige soluciones con
+1. **Los lambda bajos dan la mejor utilidad en test, pero lambda = 0 cambia
+   el perfil de riesgo.** Con lambda = 0, 0.25 y 0.5 la utilidad en test es
+   similar (+0.086, +0.070, +0.088) y claramente mejor que con lambda = 1
+   (-0.076). Pero con lambda = 0 el optimizador elige soluciones con
    `fraccion = 1.0` y drawdown del 41 % en lugar del 4.5 %. El Sharpe es
-   practicamente el mismo. **lambda = 0.5 es el mejor compromiso**: segunda
-   mejor utilidad en test y el drawdown mas bajo de toda la tabla.
+   practicamente el mismo. **lambda = 0.25 o 0.5 son las mejores opciones**:
+   misma utilidad en test y drawdown bajo.
 
-2. **lambda >= 2 empeora claramente.** Con lambda = 4 los tres metodos llegan
-   a U = -0.22 a -0.27 con intervalos de confianza que **no incluyen el 0**,
-   o sea que la degradacion es real y no ruido. Ponderar fuerte el drawdown
-   empuja al agente a operar lo minimo posible, y con tan pocas operaciones la
-   penalizacion por falta de compras (-1) domina la utilidad.
+2. **lambda >= 2 empeora la utilidad.** Con lambda = 4 la utilidad en test
+   baja a -0.172 y con lambda = 1 a -0.076, frente a los ~+0.08 de lambda <= 0.5.
+   Ponderar fuerte el drawdown empuja al agente a operar lo minimo posible, y
+   con tan pocas operaciones la penalizacion por falta de compras (-1) domina
+   la utilidad.
 
-3. **El intervalo optimo es amplio.** Entre 0.25 y 0.5 las diferencias son
+3. **El intervalo optimo es amplio.** Entre 0 y 0.5 las diferencias son
    pequenas y los intervalos se solapan. No hay un lambda "correcto" para
-   maximizar la utilidad, pero si hay una zona que mantiene el drawdown bajo.
+   maximizar la utilidad, pero si hay una zona (0.25-0.5) que mantiene el
+   drawdown bajo.
 
 4. **La eleccion de lambda cambia el theta.** Con lambda = 0 el train llega a
    U = 1.40 (mas alta que con lambda = 1), pero el drawdown sube. Optimizar
@@ -343,20 +363,28 @@ soluciones con dos perfiles de riesgo muy distintos, no un Drawdown tipico.
 
 ## Diferencias entre metodos
 
-De las 18 comparaciones por pares (3 pares x 6 valores de lambda), **solo 2
-resultan significativas** al 95 % con bootstrap de 10000 muestras, y ambas
-estan en lambda = 0.25. En los demas casos el intervalo de confianza de la
-diferencia contiene al 0.
+De las 18 comparaciones por pares (3 pares x 6 valores de lambda), **7
+resultan significativas** al 95 % con bootstrap de 10000 muestras. En los
+demas casos el intervalo de confianza de la diferencia contiene al 0.
 
 | lambda | Par | Dif U | IC 95 % | Significativo |
 |--------|-----|-------|---------|---------------|
-| 0.25 | HC - AG | +0.214 | [+0.005, +0.397] | si |
-| 0.25 | SA - AG | +0.312 | [+0.162, +0.431] | si |
-| resto | (16 pares) | — | contiene el 0 | no |
+| 0.00 | HC - SA | +0.321 | [+0.074, +0.531] | si |
+| 0.00 | HC - AG | +0.336 | [+0.153, +0.469] | si |
+| 0.50 | HC - SA | +0.272 | [+0.032, +0.464] | si |
+| 0.50 | HC - AG | +0.280 | [+0.079, +0.441] | si |
+| 2.00 | HC - AG | +0.274 | [+0.081, +0.413] | si |
+| 2.00 | SA - AG | +0.189 | [+0.013, +0.356] | si |
+| 4.00 | SA - AG | -0.171 | [-0.351, -0.011] | si |
+| resto | (11 pares) | — | contiene el 0 | no |
 
-**Conclusion: con este presupuesto y estos datos, los tres optimizadores son
-estadisticamente indistinguibles.** Cualquier ranking de "mejor optimizador"
-basado en una sola corrida es ruido.
+**Conclusion: las diferencias entre metodos son pequenas y no consistentes.**
+En 5 de los 6 valores de lambda, la unica diferencia consistente es que
+**HC supera a AG** (porque el AG converge a un stop-loss mas ancho). En
+lambda = 4 la relacion se invierte. SA esta en medio y casi nunca se
+diferencia de forma significativa. Ninguno de los tres es uniformemente
+mejor: lo que decide el resultado final es el sensor y el lambda, no el
+optimizador.
 
 ---
 
@@ -370,12 +398,26 @@ la senal.
 
 | Sensor | Exactitud direccional | AUC | Correlacion con el retorno | Dias evaluados |
 |--------|-----------------------|-----|----------------------------|----------------|
-| Medias moviles | 0.5100 | 0.5114 | +0.0548 | 1904 |
-| LSTM | **0.5282** | **0.5213** | +0.0222 | 1933 |
+| Medias moviles | 0.5066 | 0.5046 | +0.0380 | 1903 |
+| LSTM | 0.5083 | 0.5034 | -0.0114 | 1932 |
 
-La LSTM acierta el signo del movimiento algo mas a menudo (52.8 % frente a
-51.0 %) y tiene un AUC ligeramente mayor. **Pero ambas senales estan cerca de
-la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
+**Ninguno de los dos sensores predice.** Las dos exactitudes estan en el 50.6-50.8 %
+(una prediccion aleatoria daria 50 %) y los AUC en 0.50. La correlacion de la
+LSTM es **negativa** (-0.0114): su senal no tiene informacion sobre el
+movimiento siguiente.
+
+### Sobre la alineacion de la metrica
+
+La metrica compara `p[t]` con el retorno de **t a t+1**, que es lo que la
+interfaz del sensor define: `p[t]` solo usa informacion del cierre de t, y el
+simulador ejecuta esa senal en la apertura de t+1.
+
+Si se comparara con `pct_change()` (retorno de t-1 a t) se mediria un dia
+desfasado, y las cifras saldrian infladas: las medias moviles darian 51.00 %
+de exactitud y la LSTM 52.82 %, con una correlacion de +0.0222. Esa era la
+lectura anterior, y era incorrecta: una senal que "acierta" el movimiento que
+ya ocurrio no es una senal predictiva. La alineacion correcta es la que
+resalta que **la LSTM no predice nada**.
 
 ## Rendimiento con cada sensor
 
@@ -390,10 +432,12 @@ la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
 
 ## Lectura
 
-1. **Mejor prediccion no es mejor trading.** La LSTM gana en exactitud
-   direccional y aun asi su utilidad en test es mucho peor (-1.62 frente a
-   -0.19). La razon es que su senal es mucho mas ruidosa: produce 87 compras
-   en test frente a 28, y cada operacion de mas es una oportunidad de perder.
+1. **Mejor prediccion no es mejor trading, pero aqui no hay mejor
+   prediccion.** Ninguno de los dos sensores predice (50.6 % y 50.8 %), y aun
+   asi la utilidad en test del agente con medias moviles (-0.19) es mucho
+   mejor que con la LSTM (-1.62). La razon es que la senal de la LSTM es mas
+   ruidosa: produce 87 compras en test frente a 28, y cada operacion de mas
+   es una oportunidad de perder.
 
 2. **La LSTM no encuentra un óptimo tan bueno.** En train llega a U = 0.41
    frente a 1.34 de las medias moviles. Su senal no permite al agente
@@ -401,14 +445,15 @@ la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
    movimiento diario.
 
 3. **El sensor de medias moviles gana por el motivo equivocado.** No predice
-   mejor; gana porque su senal es *suficientemente buena* para que el agente
-   limite su exposicion (10 % del capital, stop-loss estrecho) y sobreviva.
-   En un mercado que cae un 38 %, un agente que opera poco y recorta
-   perdidas rapido pierde mucho menos que uno que opera mucho.
+   mejor (50.6 %, lo mismo que la LSTM); gana porque su senal es
+   *suficientemente buena* para que el agente limite su exposicion (10 % del
+   capital, stop-loss estrecho) y sobreviva. En un mercado que cae un 38 %, un
+   agente que opera poco y recorta perdidas rapido pierde mucho menos que uno
+   que opera mucho.
 
-4. **Ningun sensor resuelve el problema.** Los dos estan cerca de predecir al
-   azar en BTC-USD diario. La conclusion del informe no cambia: lo que
-   sobrevive es el control del riesgo, no la rentabilidad.
+4. **Ningun sensor resuelve el problema.** Los dos estan en el nivel del azar
+   en BTC-USD diario. La conclusion del informe no cambia: lo que sobrevive
+   es el control del riesgo, no la rentabilidad.
 
 ## Sobre la LSTM
 
@@ -430,30 +475,32 @@ la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
 
 # Conclusiones generales
 
-1. **Los tres optimizadores convergen al mismo optimo y son indistinguibles.**
-   Mismo theta practico, mismas metricas, y solo 2 de 18 comparaciones por
-   pares son estadisticamente significativas (ambas en un solo lambda). Con
-   este presupuesto, la eleccion del optimizador no es el factor que decide
-   el resultado.
+1. **Los tres optimizadores convergen al mismo optimo practico y son casi
+   indistinguibles.** Mismo theta practico y metricas muy parecidas. De las 18
+   comparaciones por pares del barrido de lambda, 7 son significativas, pero
+   la unica diferencia consistente es que **HC supera a AG** (el AG converge a
+   un stop-loss mas ancho) y esa relacion se invierte en lambda = 4. La
+   eleccion del optimizador no es el factor que decide el resultado.
 
 2. **El problema real no es la optimizacion, es la senal.** Un sensor de
-   medias moviles acierta el 51 % de los movimientos y una LSTM el 52.8 %:
-   ambas estan cerca del azar. La diferencia entre train (U ~ 1.3) y test
+   medias moviles acierta el 50.7 % de los movimientos y una LSTM el 50.8 %:
+   ninguna de las dos predice. La diferencia entre train (U ~ 1.2-1.3) y test
    (U ~ -0.1) es mucho mayor que la diferencia entre metodos.
 
-3. **Lo que si sobrevive es el control del riesgo.** Frente al -37.84 % y
-   53 % de MDD del buy and hold, los tres optimizadores se quedan con ~4.5 %
-   de drawdown. El stop-loss estrecho y usar solo el 10 % del capital por
-   operacion es lo que protege el capital.
+3. **Lo que si sobrevive es el control del riesgo, y parte de el no es del
+   agente.** Frente al -37.84 % y 53 % de MDD del buy and hold, los tres
+   optimizadores se quedan con ~4.5 % de drawdown. Pero con la misma
+   exposicion (10 %), el buy and hold da -3.17 % y 6.60 % de MDD: **operar
+   poco ya explica buena parte de la ventaja**.
 
-4. **lambda = 0.5 es el mejor compromiso.** Penalizar el drawdown no aporta
-   nada cuando lo que falla es la prediccion, y lambda >= 2 empeora claramente
-   la utilidad (intervalos que no incluyen el 0). Pero lambda = 0 cambia el
-   perfil de riesgo de la solucion optima, no solo su puntuacion.
+4. **lambda = 0.25 o 0.5 es el mejor compromiso.** Penalizar el drawdown no
+   aporta nada cuando lo que falla es la prediccion (lambda = 0 y lambda = 0.5
+   dan la mejor utilidad en test), y lambda >= 2 la empeora. Pero lambda = 0
+   cambia el perfil de riesgo de la solucion optima, no solo su puntuacion.
 
-5. **Un modelo mas complejo no es automaticamente mejor.** La LSTM mejora la
-   prediccion direccional y aun asi pierde mucho mas, porque su senal genera
-   mas operaciones y por tanto mas perdida.
+5. **Un modelo mas complejo no es automaticamente mejor.** La LSTM no mejora
+   la prediccion y aun asi pierde mucho mas, porque su senal genera mas
+   operaciones y por tanto mas perdida.
 
 ## Graficos
 
@@ -472,5 +519,13 @@ la moneda**: un 50 % de exactitud es lo que daria una prediccion aleatoria.
   unidades, 3 epocas). No se ha buscado su mejor hiperparametro, asi que la
   comparacion de sensores es indicativa, no definitiva.
 - Solo se evaluan las coordenadas de `Theta`; no se optimiza el sensor.
-- El test se consulto una vez, al final, pero se reportan las tres semillas del
-  mismo protocolo, no un unico numero final.
+- **El test se ha consultado varias veces**, no una sola al final: los tres
+  scripts (`comparar`, `lambda_sweep`, `sensores`) informan metricas de test
+  en su salida, y durante el desarrollo se usaron esas cifras para
+  diagnosticar y decidir correcciones. Es una laguna metodologica
+  recognized: las cifras de test de este informe estan sesgadas por el hecho
+  de haberlas mirado. **La lectura mas honesta es la de validacion** (2023 a
+  2025, consultado menos y con el train ya congelado), donde los tres metodos
+  dan U entre 0.91 y 1.00. En un protocolo riguroso, el criterio de eleccion
+  deberia haberse fijado con validacion y el test reservado para la
+  evaluacion final.

@@ -73,16 +73,30 @@ def evaluar_sensor(nombre: str, sensor_fn, train: pd.DataFrame,
 def calidad_predictiva(p: pd.Series, datos: pd.DataFrame) -> dict:
     """Mide el poder predictivo de la senal.
 
-    Compara la senal con el signo del movimiento real:
+    ALINEACION: la interfaz del sensor dice que p[t] solo usa informacion
+    disponible al cierre del dia t, y el simulador ejecuta esa senal en la
+    APERTURA de t+1. Por tanto p[t] es la probabilidad de que el precio suba
+    de t a t+1, y hay que compararla con el retorno de t a t+1:
+
+        retorno_futuro[t] = Close[t+1] / Close[t] - 1
+
+    Compararla con pct_change() (retorno de t-1 a t) seria medir un dia
+    desfasado: la senal no pretende predecir el movimiento que ya ocurrio.
+
+    Se mide:
       - exactitud direccional: fraccion de dias en que el signo coincide
       - AUC aproximada: chance de que un dia positivo tenga p mayor que uno
         negativo
-      - correlacion de la senal continua con el retorno
+      - correlacion de la senal continua con el retorno futuro
     """
-    movimiento = datos["Close"].pct_change().fillna(0.0)
-    # Se ignoran los dias sin senal (p == 0.5 significa "sin opinion") y los
-    # dias sin movimiento (donde no hay direccion que acertar).
-    mascara = (p > 0.0) & (p < 1.0) & (p != 0.5) & (movimiento != 0)
+    cierre = datos["Close"]
+    # Retorno de t a t+1: es lo que la senal p[t] intenta anticipar.
+    movimiento = (cierre.shift(-1) / cierre - 1).fillna(0.0)
+    # Se ignoran los dias sin senal (p == 0.5 significa "sin opinion"), los
+    # dias sin movimiento (donde no hay direccion que acertar) y el ultimo
+    # dia (no hay cierre siguiente).
+    mascara = ((p > 0.0) & (p < 1.0) & (p != 0.5)
+               & (movimiento != 0) & movimiento.notna())
     if mascara.sum() < 10:
         return {"exactitud": float("nan"), "auc": float("nan"),
                 "correlacion": float("nan"), "n": int(mascara.sum())}

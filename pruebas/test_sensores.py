@@ -65,13 +65,29 @@ class PruebasPreprocesado(unittest.TestCase):
 
 class PruebasCalidadPredictiva(unittest.TestCase):
     def test_senal_buena_alta_calidad(self):
-        # Señal que predice perfectamente: p = 1 si sube, 0 si baja
+        # Señal que predice perfectamente: p = 0.9 si el precio sube de t a
+        # t+1, 0.1 si baja. Esa es la alineacion correcta de la interfaz.
         d = datos(200, semilla=4)
-        movimiento = d["Close"].pct_change().fillna(0.0)
-        p = pd.Series(np.where(movimiento > 0, 0.9, 0.1), index=d.index)
+        cierre = d["Close"]
+        movimiento_futuro = (cierre.shift(-1) / cierre - 1).fillna(0.0)
+        p = pd.Series(np.where(movimiento_futuro > 0, 0.9, 0.1), index=d.index)
         c = calidad_predictiva(p, d)
         self.assertAlmostEqual(c["exactitud"], 1.0, places=6)
         self.assertGreater(c["auc"], 0.99)
+
+    def test_alineacion_usa_retorno_futuro(self):
+        # p[t] predecir el retorno de t-1 a t debe dar una calidad MALILLA:
+        # es un dia de desfase. Con la alineacion correcta (t a t+1) da 1.0.
+        d = datos(200, semilla=8)
+        cierre = d["Close"]
+        # Retardo de un dia: p[t] = movimiento de t-1 a t
+        movimiento_lag1 = cierre.pct_change().fillna(0.0)
+        p_desfasada = pd.Series(
+            np.where(movimiento_lag1 > 0, 0.9, 0.1), index=d.index)
+        c = calidad_predictiva(p_desfasada, d)
+        # Con la alineacion correcta esta senal no vale: no es la que dice
+        # predecir, asi que la exactitud debe ser baja.
+        self.assertLess(c["exactitud"], 0.6)
 
     def test_senal_aleatoria_baja_calidad(self):
         d = datos(200, semilla=5)

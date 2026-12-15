@@ -72,3 +72,28 @@ class Evaluador:
         if not np.isfinite(self.minimo) or not np.isfinite(self.maximo):
             return 1.0
         return max(self.maximo - self.minimo, 1e-9)
+
+    def estimar_rango(self, rng: np.random.Generator, n_muestras: int = 30,
+                       minimo: float = 0.0) -> float:
+        """Estima la amplitud de la utilidad con evaluaciones aleatorias.
+
+        Es necesario porque el rango OBSERVADO no sirve para escalar
+        temperaturas al principio: tras una sola evaluacion el rango
+        observado es 0, y con T = 0 el criterio de Metropolis nunca acepta un
+        empeoramiento, convirtiendo el SA en un Hill Climbing.
+
+        Se evaluan `n_muestras` vectores aleatorios dentro de los limites y se
+        devuelve la amplitud observada. Esas evaluaciones consumen presupuesto,
+        asi que se descuentan del total.
+
+        minimo  amplitud minima devuelta, para no tener temperaturas de 0
+        """
+        import optimizadores.vecindad as vecindad
+
+        valores = []
+        for _ in range(n_muestras):
+            valores.append(self(vecindad.uniforme_en_limites(rng)))
+        if not valores:
+            return 1.0
+        amplitud = max(valores) - min(valores)
+        return max(amplitud, minimo)

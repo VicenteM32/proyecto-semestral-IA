@@ -1,8 +1,12 @@
-#Algoritmo Genetico: Poblacion de vectores de parametros, seleccion por torneo, crossover y
-# mutacion, con elitismo.
-
+# Algoritmo Genetico: Poblacion de vectores de parametros, seleccion por
+# torneo, crossover y mutacion, con elitismo.
+#
 # El presupuesto se descuenta en cada evaluacion, no en cada generacion,
 # para que el AG no gaste su presupuesto solo en evaluar.
+#
+# La poblacion inicial se centra en el punto medio del espacio de busqueda
+# (igual que HC y SA) y se dispersa alrededor con amplitud creciente, en vez
+# de ser completamente aleatoria.
 import time
 
 import numpy as np
@@ -10,7 +14,12 @@ import pandas as pd
 
 from agente.agente import LIMITES, Theta
 from optimizadores.base import Evaluador, ResultadoOptimizacion
-from optimizadores.vecindad import crossover_blend, crossover_un_punto, mutar, uniforme_en_limites
+# Se importa el modulo con `import ... as ...` (no `from ... import nombre`):
+# durante la inicializacion del paquete, `optimizadores.vecindad` puede estar
+# a medio cargar en sys.modules y `from optimizadores.vecindad import recorte`
+# falla con ImportError porque el atributo aun no existe. Importando el
+# modulo completo, sus atributos se resuelven en tiempo de uso.
+import optimizadores.vecindad as vecindad
 
 
 def genetico(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
@@ -33,8 +42,18 @@ def genetico(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
     evaluador = Evaluador(datos, p, lam=lam, **costos)
     inicio = time.perf_counter()
 
-    # Poblacion inicial aleatoria
-    poblacion = [uniforme_en_limites(rng) for _ in range(tam_poblacion)]
+    # Poblacion inicial: el primer individuo parte del CENTRO del espacio de
+    # busqueda, igual que HC y SA, y el resto se genera alrededor de el con
+    # amplitud creciente. Antes era totalmente aleatoria, lo que hacia que el
+    # AG no exploitara la misma region inicial que los otros dos metodos.
+    centro = np.array([(LIMITES[i, 0] + LIMITES[i, 1]) / 2
+                       for i in range(LIMITES.shape[0])])
+    poblacion = [centro.copy()]
+    for k in range(1, tam_poblacion):
+        # La amplitud crece con la posicion: el primero esta pegado al centro
+        amplitud = 0.25 * (k / max(tam_poblacion - 1, 1))
+        offset = rng.normal(0.0, 1.0, size=centro.shape) * amplitud * vecindad.ANCHOS
+        poblacion.append(vecindad.recortar(centro + offset))
     valores = [evaluador(ind) for ind in poblacion]
 
     # El mejor global:
@@ -53,14 +72,15 @@ def genetico(datos: pd.DataFrame, p: pd.Series, lam: float = 1.0,
             padre_b = _seleccionar(poblacion, valores, rng)
 
             if rng.random() < prob_reset:
-                hijo = uniforme_en_limites(rng)
+                hijo = vecindad.uniforme_en_limites(rng)
             else:
                 if rng.random() < prob_crossover:
-                    crossover = crossover_un_punto if rng.random() < 0.5 else crossover_blend
+                    crossover = (vecindad.crossover_un_punto if rng.random() < 0.5
+                                 else vecindad.crossover_blend)
                     hijo = crossover(padre_a, padre_b, rng)
                 else:
                     hijo = padre_a.copy()
-                hijo = mutar(hijo, magnitud_mutacion, prob_mutacion, rng)
+                hijo = vecindad.mutar(hijo, magnitud_mutacion, prob_mutacion, rng)
             hijos.append(hijo)
 
         # Elitismo: los mejores pasan intactos y su fitness ya se conoce, asi que no se vuelve a evaluar

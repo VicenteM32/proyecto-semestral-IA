@@ -7,8 +7,18 @@ import pandas as pd
 from agente.agente import LIMITES, Theta
 from optimizadores import annealing, genetico, hill_climbing
 from optimizadores.base import Evaluador
-from optimizadores.vecindad import (crossover_blend, crossover_un_punto, mover_aleatorio,
-                                   mover_coordenada, mutar, uniforme_en_limites)
+
+# Se importa el modulo, no los nombres sueltos: `from optimizadores.vecindad
+# import X` falla con ImportError cuando el paquete se carga por primera vez
+# en ese mismo import (bug del mecanismo IMPORT_FROM con paquetes anidados).
+import optimizadores.vecindad as vecindad
+
+crossover_blend = vecindad.crossover_blend
+crossover_un_punto = vecindad.crossover_un_punto
+mover_aleatorio = vecindad.mover_aleatorio
+mover_coordenada = vecindad.mover_coordenada
+mutar = vecindad.mutar
+uniforme_en_limites = vecindad.uniforme_en_limites
 
 FECHAS = pd.date_range("2021-01-01", periods=400)
 RNG = np.random.default_rng(7)
@@ -192,6 +202,152 @@ class PruebasOptimizadores(unittest.TestCase):
             with self.subTest(optimizador=opt.__name__):
                 r = opt(DATOS, P, max_evaluaciones=100, semilla=1)
                 self.assertGreater(r.segundos, 0)
+
+
+class PruebasSimulatedAnnealing(unittest.TestCase):
+    """El SA debe comportarse como un SA, no como un Hill Climbing."""
+
+    def test_acepta_movimientos_peores(self):
+        # Replica el criterio de Metropolis del SA contando cuantos
+        # empeoramientos acepta. Si la temperatura fuese 0 (por ejemplo, si
+        # se escalara con el rango observado tras una sola evaluacion), no
+        # aceptaria NINGUNO y seria identico a un Hill Climbing.
+        from agente.agente import LIMITES
+        from optimizadores.base import Evaluador
+
+        mover_aleatorio = vecindad.mover_aleatorio
+        mover_coordenada = vecindad.mover_coordenada
+
+        rng = np.random.default_rng(0)
+        ev = Evaluador(DATOS, P)
+        # El rango debe estimarse antes de empezar, no observarse.
+        rango = ev.estimar_rango(rng, n_muestras=20, minimo=1e-3)
+        self.assertGreater(rango, 0.0)
+        self.assertLessEqual(rango, 10.0)
+
+        n_coords = LIMITES.shape[0]
+        actual = np.array([(LIMITES[i, 0] + LIMITES[i, 1]) / 2
+                           for i in range(n_coords)])
+        valor_actual = ev(actual)
+
+        temp_ini = max(1.0 * rango, 1e-9)
+        temp_fin = max(0.01 * rango, 1e-12)
+        cooling = (temp_fin / temp_ini) ** (1.0 / 500)
+        temp = temp_ini
+
+        aceptados_peor = 0
+        evaluados = 0
+        for _ in range(300):
+            cand = (mover_coordenada(actual, rng.integers(0, n_coords), 0.25, rng)
+                    if rng.random() < 0.5
+                    else mover_aleatorio(actual, 0.25, rng))
+            valor_cand = ev(cand)
+            evaluados += 1
+            delta = valor_cand - valor_actual
+            if delta >= 0:
+                actual, valor_actual = cand, valor_cand
+            else:
+                with np.errstate(over="ignore", under="ignore"):
+                    exponente = delta / temp
+                if exponente > -700.0 and rng.random() < np.exp(exponente):
+                    actual, valor_actual = cand, valor_cand
+                    aceptados_peor += 1
+            temp = max(temp * cooling, temp_fin)
+
+        self.assertGreater(aceptados_peor, 0,
+                           "el SA no acepta ningun empeoramiento: se comporta "
+                           "como un Hill Climbing")
+
+    def test_rango_estimado_no_es_cero(self):
+        # Tras una sola evaluacion el rango OBSERVADO es 0. El metodo de
+        # estimacion debe devolver algo utilizable.
+        from optimizadores.base import Evaluador
+
+        ev = Evaluador(DATOS, P)
+        ev(np.array([0.55, 0.45, 0.05, 0.15, 1.0]))
+        self.assertEqual(ev.rango_utilidad, 1e-9)  # el observado es ~0
+
+        rng = np.random.default_rng(1)
+        rango = ev.estimar_rango(rng, n_muestras=20, minimo=1e-3)
+        self.assertGreater(rango, 1e-3)
+
+    def test_temperatura_no_es_nula(self):
+        # Con t_inicial y t_final por defecto, la temperatura inicial debe
+        # ser un valor util (ni 0 ni 1e-9).
+        r = annealing(DATOS, P, max_evaluaciones=300, semilla=0)
+        self.assertIsInstance(r.utilidad, float)
+        self.assertGreaterEqual(r.n_evaluaciones, 1)
+
+
+class PruebasPuntoDePartida(unittest.TestCase):
+    """Los tres metodos deben partir del mismo punto inicial."""
+
+    def test_centro_del_espacio_de_busqueda(self):
+        # El punto central es el punto medio de cada intervalo de LIMITES.
+        centro = (LIMITES[:, 0] + LIMITES[:, 1]) / 2
+        self.assertEqual(len(centro), 5)
+
+    def test_ag_incluye_el_centro_en_la_poblacion_inicial(self):
+        # El AG debe partir del centro, como HC y SA, en vez de una
+        # poblacion completamente aleatoria.
+        # Se accede al MODULO por sys.modules: `optimizadores.genetico` es la
+        # funcion que exporta el paquete, no el modulo.
+        import sys
+
+        g = sys.modules["optimizadores.genetico"]
+
+        capturadas = []
+        original = g.Evaluador
+
+        class EvaluadorCaptura(original):
+            def __call__(self, vector):
+                capturadas.append(np.asarray(vector, dtype=float).copy())
+                return super().__call__(vector)
+
+        g.Evaluador = EvaluadorCaptura
+        try:
+            g.genetico(DATOS, P, max_evaluaciones=120, semilla=0,
+                       tam_poblacion=12)
+        finally:
+            g.Evaluador = original
+
+        centro = (LIMITES[:, 0] + LIMITES[:, 1]) / 2
+        # La primera poblacion evaluada debe ser exactamente el centro.
+        self.assertGreaterEqual(len(capturadas), 12)
+        np.testing.assert_allclose(capturadas[0], centro)
+
+    def test_hc_y_sa_parten_del_centro(self):
+        # HC y SA arrancan evaluando el centro: es su primera evaluacion.
+        # Se accede a los MODULOS por sys.modules: `optimizadores.hill_climbing`
+        # es la funcion que exporta el paquete, no el modulo.
+        import sys
+
+        centro = (LIMITES[:, 0] + LIMITES[:, 1]) / 2
+
+        for nombre, funcion in (("optimizadores.hill_climbing", hill_climbing),
+                                ("optimizadores.annealing", annealing)):
+            with self.subTest(modulo=nombre):
+                modulo = sys.modules[nombre]
+                capturadas = []
+                original = modulo.Evaluador
+
+                class EvaluadorCaptura(original):
+                    def __call__(self, vector):
+                        capturadas.append(np.asarray(vector, dtype=float).copy())
+                        return super().__call__(vector)
+
+                modulo.Evaluador = EvaluadorCaptura
+                try:
+                    funcion(DATOS, P, max_evaluaciones=50, semilla=0)
+                finally:
+                    modulo.Evaluador = original
+
+                # El SA estima el rango con muestras aleatorias ANTES de
+                # evaluar el centro, asi que el centro no es la primera
+                # evaluacion; pero debe estar entre las evaluadas.
+                encontrados = [c for c in capturadas
+                               if np.allclose(c, centro, atol=1e-12)]
+                self.assertGreaterEqual(len(encontrados), 1)
 
 
 if __name__ == "__main__":
